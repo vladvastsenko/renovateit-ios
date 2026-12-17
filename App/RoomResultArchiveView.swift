@@ -83,7 +83,7 @@ struct RoomResultArchiveView: View {
 
     private func reload() {
         do { entries = try archive.entries(roomID: roomID) }
-        catch { error = "Не удалось открыть список PDF." }
+        catch { self.error = "Не удалось открыть список PDF." }
     }
 
     private func remove() {
@@ -92,7 +92,7 @@ struct RoomResultArchiveView: View {
         do {
             try archive.remove(roomID: roomID, kind: entry.kind, id: entry.id)
             reload()
-        } catch { error = "Не удалось удалить PDF." }
+        } catch { self.error = "Не удалось удалить PDF." }
     }
 
     private func title(_ kind: RoomCalculationKind) -> String {
