@@ -207,6 +207,8 @@ private struct RoomPlanView: View {
     @State private var draft: RenovationRoomPlan
     @State private var equipment: [RoomSchematicItem]
     @State private var itemEditor: RoomSchematicItem?
+    @State private var exporting = false
+    @State private var exportDocument: RoomPlanPDFDocument?
     @State private var selectedWall = 0
     @State private var undo: [RenovationRoomPlan] = []
     @State private var redo: [RenovationRoomPlan] = []
@@ -282,6 +284,9 @@ private struct RoomPlanView: View {
                                            width: 500_000, depth: 500_000)
                 }
             }
+            Section("Документы") {
+                Button { preparePDF() } label: { Label("Сохранить чертёж PDF", systemImage: "square.and.arrow.up") }
+            }
             Section("Мебель и оборудование") {
                 Text("Схема размещения. Предметы не вычитаются из площади материалов.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -299,6 +304,11 @@ private struct RoomPlanView: View {
             }
         }
         .navigationTitle(room.name)
+        .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .pdf,
+                      defaultFilename: "RenovateIt-план-\(room.name.replacingOccurrences(of: "/", with: "-"))") { result in
+            if case .failure = result { error = "Не удалось сохранить PDF." }
+            exportDocument = nil
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Сохранить") { persist() }.disabled(draft == room.plan && equipment == (room.equipment ?? []))
@@ -366,6 +376,14 @@ private struct RoomPlanView: View {
         var p = draft; change(&p)
         do { try apply(p) }
         catch { self.error = "Эту правку нельзя применить: проверьте контур, проёмы и препятствия." }
+    }
+    private func preparePDF() {
+        var current = room
+        current.plan = draft; current.equipment = equipment
+        do {
+            exportDocument = try RoomPlanPDFDocument(data: RoomPlanPDF.make(room: current))
+            exporting = true
+        } catch { self.error = "Не удалось подготовить чертёж PDF." }
     }
     private func persist() {
         var edited = room
@@ -510,7 +528,9 @@ private struct RoomPlanCanvas: View {
             Canvas { context, _ in
                 guard let first = contour.first else { return }
                 let outline = Path { p in
-                    p.move(to: first); p.addLines(Array(contour.dropFirst())); p.closeSubpath()
+                    p.move(to: first)
+                    for point in contour.dropFirst() { p.addLine(to: point) }
+                    p.closeSubpath()
                 }
                 context.fill(outline, with: .color(Color.accentColor.opacity(0.12)))
                 context.stroke(outline, with: .color(.primary), lineWidth: 2)
@@ -541,7 +561,9 @@ private struct RoomPlanCanvas: View {
                 for item in equipment {
                     guard let footprint = item.footprint(in: plan), let first = footprint.first else { continue }
                     let shape = Path { p in
-                        p.move(to: t.project(first)); p.addLines(footprint.dropFirst().map { t.project($0) }); p.closeSubpath()
+                        p.move(to: t.project(first))
+                        for point in footprint.dropFirst() { p.addLine(to: t.project(point)) }
+                        p.closeSubpath()
                     }
                     context.fill(shape, with: .color(.teal.opacity(0.25)))
                     context.stroke(shape, with: .color(.teal), lineWidth: 1.6)
