@@ -73,7 +73,9 @@ public struct RoomSchematicItem: Identifiable, Codable, Equatable {
     }
 
     public func footprint(in plan: RenovationRoomPlan) -> [RoomPoint]? {
-        guard structurallyValid, bottom+height <= plan.wallHeight, plan.vertices.count >= 3 else { return nil }
+        let bound = RenovationRoomPlan.limit
+        guard structurallyValid, bottom+height <= plan.wallHeight, (3...128).contains(plan.vertices.count),
+              plan.vertices.allSatisfy({ (-bound...bound).contains($0.x) && (-bound...bound).contains($0.y) }) else { return nil }
         let points: [(Double,Double)]
         switch position {
         case let .free(center,turns):

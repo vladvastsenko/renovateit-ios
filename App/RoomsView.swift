@@ -578,7 +578,7 @@ private struct RoomPlanCanvas: View {
 }
 
 private func formatMetres(_ um: Int64) -> String {
-    (Decimal(um)/1_000_000).formatted(.number.precision(.fractionLength(0...6)))
+    NSDecimalNumber(decimal: Decimal(um)/1_000_000).stringValue
 }
 
 private func metres(_ input: String) throws -> Int64 {
