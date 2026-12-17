@@ -25,8 +25,21 @@ targets:
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
+  RenovateItUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: RenovateIt
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: fi.vladi.renovateit.uitests
+        SWIFT_VERSION: "5.0"
 schemes:
   RenovateIt:
     build:
       targets:
         RenovateIt: all
+    test:
+      targets: [RenovateItUITests]

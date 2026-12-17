@@ -12,22 +12,22 @@ struct RenovateHome: View {
                     VStack(alignment: .leading, spacing: 14) {
                         NavigationLink { PaintView() } label: {
                             module("Краска", subtitle: "Расход, запас и фасовки", icon: "paintbrush.pointed")
-                        }
+                        }.accessibilityIdentifier("home.paint")
                         NavigationLink { RoomsView() } label: {
                             module("Проекты", subtitle: "Помещения, проёмы и планы", icon: "square.dashed")
-                        }
+                        }.accessibilityIdentifier("home.rooms")
                         NavigationLink { FlooringView() } label: {
                             module("Напольные покрытия", subtitle: "Паркет, ламинат и винил", icon: "rectangle.split.3x1")
-                        }
+                        }.accessibilityIdentifier("home.floor")
                         NavigationLink { TilesView() } label: {
                             module("Плитка", subtitle: "Раскладка и ведомость раскроя", icon: "square.grid.3x3")
-                        }
+                        }.accessibilityIdentifier("home.tiles")
                         NavigationLink { WallpaperView() } label: {
                             module("Обои", subtitle: "Рулоны, остатки и раппорт", icon: "rectangle.portrait")
-                        }
+                        }.accessibilityIdentifier("home.wallpaper")
                         NavigationLink { CatalogView() } label: {
                             module("Мои материалы", subtitle: "Свой каталог и штрихкоды", icon: "barcode")
-                        }
+                        }.accessibilityIdentifier("home.catalog")
                         NavigationLink { RenovateSettingsView() } label: {
                             module("Настройки", subtitle: "Язык, валюта и единицы", icon: "gearshape")
                         }

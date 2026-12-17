@@ -24,3 +24,7 @@ jobs:
       - run: brew install xcodegen
       - run: xcodegen generate
       - run: xcodebuild -project RenovateIt.xcodeproj -scheme RenovateIt -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Smoke-test native calculator navigation
+        run: |
+          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(item["udid"] for os in sorted(d, reverse=True) for item in d[os] if item["name"].startswith("iPhone")))')
+          xcodebuild -project RenovateIt.xcodeproj -scheme RenovateIt -destination "id=$simulator" -parallel-testing-enabled NO -only-testing:RenovateItUITests CODE_SIGNING_ALLOWED=NO test
