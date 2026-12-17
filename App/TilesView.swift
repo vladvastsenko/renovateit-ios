@@ -24,6 +24,10 @@ struct TilesView: View {
     @State private var output: [TileLayout] = []
     @State private var activeIndex = 0
     @State private var showOutput = false
+    @State private var exportFormat = TileExportFormat.pdf
+    @State private var document: TileExportFile?
+    @State private var showExporter = false
+    @State private var exportError: String?
     @State private var holes: [HoleDraft] = []
 
     private struct HoleDraft: Identifiable {
@@ -70,7 +74,7 @@ struct TilesView: View {
                 Picker("Рисунок", selection: $pattern) {
                     ForEach(TilePattern.allCases) { x in Text(patternName(x)).tag(x) }
                 }
-                Toggle("Целая плитка снизу", isOn: $floorStart)
+                Toggle("Начать от пола", isOn: $floorStart)
                 if !floorStart {
                     Toggle("По центру", isOn: $centered)
                     decimalField("Поворот, °", $angle, signed: true)
@@ -90,6 +94,14 @@ struct TilesView: View {
                 resultView(output[activeIndex])
             }
         }
+        .fileExporter(isPresented:$showExporter,document:document,contentType:exportFormat.contentType,
+                      defaultFilename:"RenovateIt-плитка") { outcome in
+            if case .failure = outcome { exportError = "Не удалось сохранить файл." }
+            document = nil
+        }
+        .alert("Экспорт раскладки",isPresented:Binding(get:{exportError != nil},set:{ if !$0 { exportError = nil } })) {
+            Button("OK") { exportError = nil }
+        } message: { Text(exportError ?? "") }
         .onDisappear {
             if let pending {
                 pending.cancel()
@@ -225,6 +237,27 @@ struct TilesView: View {
                 }
             }
         }.navigationTitle("Раскладка плитки")
+            .toolbar {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Menu {
+                        ForEach(TileExportFormat.allCases) { format in
+                            Button(format.rawValue) { export(result,format:format) }
+                        }
+                    } label: { Label("Экспорт",systemImage:"square.and.arrow.up") }
+                }
+            }
+    }
+
+    private func export(_ result: TileLayout, format: TileExportFormat) {
+        do {
+            document = try TileExporter.make(result,format:format,locale:locale)
+            exportFormat = format
+            showExporter = true
+        } catch TileExportError.tooManyCutRows {
+            exportError = "В ведомости больше 6 000 деталей. Разбейте поверхность на части или сохраните схему как PNG/JPG."
+        } catch {
+            exportError = "Не удалось подготовить файл."
+        }
     }
 }
 
