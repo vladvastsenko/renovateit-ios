@@ -139,11 +139,52 @@ public struct RenovationRoomPlan: Codable, Equatable {
                                      netWalls: max(0, wall-openingArea)/1e12)
     }
 
-    private func covers(_ p: RoomPoint) -> Bool {
+    /// Check all edge spans, not just vertices: a furniture edge may pass through a recess.
+    func coversFootprint(_ outline: [RoomPoint]) -> Bool {
+        guard outline.allSatisfy({ covers($0,tolerance: 2) }) else { return false }
+        for i in outline.indices {
+            let a = outline[i], b = outline[(i+1)%outline.count]
+            let dx = Double(b.x-a.x), dy = Double(b.y-a.y)
+            func projection(_ p: RoomPoint) -> Double {
+                abs(dx) >= abs(dy) ? Double(p.x-a.x)/dx : Double(p.y-a.y)/dy
+            }
+            var cuts = [0.0,1.0]
+            for j in vertices.indices {
+                let c = vertices[j], d = vertices[(j+1)%vertices.count]
+                let ex = Double(d.x-c.x), ey = Double(d.y-c.y)
+                let ax = Double(c.x-a.x), ay = Double(c.y-a.y)
+                let cross = dx*ey-dy*ex
+                if cross != 0 {
+                    let t = (ax*ey-ay*ex)/cross, u = (ax*dy-ay*dx)/cross
+                    if t > 0, t < 1, u >= 0, u <= 1 { cuts.append(t) }
+                } else if orientation(a,b,c) == 0 {
+                    for p in [c,d] { let t = projection(p); if t > 0 && t < 1 { cuts.append(t) } }
+                }
+            }
+            cuts.sort()
+            for (p,q) in zip(cuts,cuts.dropFirst()) where q > p {
+                let f = (p+q)/2
+                let test = RoomPoint(Int64((Double(a.x)+dx*f).rounded()),Int64((Double(a.y)+dy*f).rounded()))
+                guard covers(test,tolerance: 2) else { return false }
+            }
+        }
+        return true
+    }
+
+    private func covers(_ p: RoomPoint, tolerance: Double = 0) -> Bool {
         var inside = false
         for i in vertices.indices {
             let a = vertices[i], b = vertices[(i+1)%vertices.count]
             if onSegment(p, a, b) { return true }
+            if tolerance > 0 {
+                let dx = Double(b.x-a.x), dy = Double(b.y-a.y)
+                let norm = dx*dx+dy*dy
+                if norm > 0 {
+                    let x = Double(p.x-a.x), y = Double(p.y-a.y)
+                    let f = max(0,min(1,(x*dx+y*dy)/norm))
+                    if hypot(x-f*dx,y-f*dy) <= tolerance { return true }
+                }
+            }
             if (a.y > p.y) != (b.y > p.y),
                Double(p.x) < Double(a.x) + Double(b.x-a.x)*Double(p.y-a.y)/Double(b.y-a.y) {
                 inside.toggle()
@@ -219,8 +260,10 @@ public struct RenovationRoom: Codable, Equatable, Identifiable {
     public let id: UUID
     public var name: String
     public var plan: RenovationRoomPlan
-    public init(name: String, plan: RenovationRoomPlan, id: UUID = UUID()) {
-        self.id = id; self.name = name; self.plan = plan
+    // Optional on disk so books saved before the equipment editor still reopen.
+    public var equipment: [RoomSchematicItem]?
+    public init(name: String, plan: RenovationRoomPlan, id: UUID = UUID(), equipment: [RoomSchematicItem]? = nil) {
+        self.id = id; self.name = name; self.plan = plan; self.equipment = equipment
     }
 }
 
@@ -271,6 +314,11 @@ public struct RoomBookStore {
               projects.allSatisfy({ validName($0.name) }), rooms.allSatisfy({ validName($0.name) }) else {
             throw RoomBookError.invalidCollection
         }
-        for room in rooms { _ = try room.plan.metrics() }
+        for room in rooms {
+            _ = try room.plan.metrics()
+            let equipment = room.equipment ?? []
+            guard equipment.count <= 128, Set(equipment.map(\.id)).count == equipment.count,
+                  equipment.allSatisfy(\.structurallyValid) else { throw RoomBookError.invalidCollection }
+        }
     }
 }

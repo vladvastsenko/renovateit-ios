@@ -205,6 +205,8 @@ private struct RoomCreationSheet: View {
 private struct RoomPlanView: View {
     @State private var room: RenovationRoom
     @State private var draft: RenovationRoomPlan
+    @State private var equipment: [RoomSchematicItem]
+    @State private var itemEditor: RoomSchematicItem?
     @State private var selectedWall = 0
     @State private var undo: [RenovationRoomPlan] = []
     @State private var redo: [RenovationRoomPlan] = []
@@ -220,13 +222,14 @@ private struct RoomPlanView: View {
     init(room: RenovationRoom, save: @escaping (RenovationRoom) throws -> Void) {
         _room = State(initialValue: room)
         _draft = State(initialValue: room.plan)
+        _equipment = State(initialValue: room.equipment ?? [])
         self.save = save
     }
 
     var body: some View {
         List {
             Section("План") {
-                RoomPlanCanvas(plan: draft, activeWall: selectedWall, edit: editingVertices) { i, point in
+                RoomPlanCanvas(plan: draft, equipment: equipment, activeWall: selectedWall, edit: editingVertices) { i, point in
                     update { $0.vertices[i] = point }
                 }.frame(height: 275)
                 Picker("Стена", selection: $selectedWall) {
@@ -279,11 +282,26 @@ private struct RoomPlanView: View {
                                            width: 500_000, depth: 500_000)
                 }
             }
+            Section("Мебель и оборудование") {
+                Text("Схема размещения. Предметы не вычитаются из площади материалов.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(equipment) { item in
+                    Button { itemEditor = item } label: {
+                        LabeledContent(equipmentName(item.preset), value: item.footprint(in: draft) == nil ? "Уточнить положение" : "")
+                    }
+                    .swipeActions { Button("Удалить", role: .destructive) { equipment.removeAll { $0.id == item.id } } }
+                }
+                Button("Добавить предмет") {
+                    let p = draft.vertices
+                    itemEditor = RoomSchematicItem(preset: .custom,
+                        position: .wall(start: p[selectedWall], end: p[(selectedWall+1)%p.count], offset: 0))
+                }.disabled(equipment.count >= 128)
+            }
         }
         .navigationTitle(room.name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Сохранить") { persist() }.disabled(draft == room.plan)
+                Button("Сохранить") { persist() }.disabled(draft == room.plan && equipment == (room.equipment ?? []))
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { title = room.name; height = formatMetres(draft.wallHeight); editingDetails = true } label: {
@@ -302,9 +320,17 @@ private struct RoomPlanView: View {
                     var candidate = room
                     candidate.name = title.trimmingCharacters(in: .whitespacesAndNewlines)
                     candidate.plan = p
+                    candidate.equipment = equipment
                     try save(candidate)
                     room = candidate; draft = p; undo = []; redo = []
                 } catch { self.error = "Проверьте название и высоту стен с учётом проёмов." }
+            }
+        }
+        .sheet(item: $itemEditor) { item in
+            RoomEquipmentSheet(value: item, plan: draft, selectedWall: selectedWall) { next in
+                guard next.footprint(in: draft) != nil else { throw RoomBookError.dimensions }
+                if let index = equipment.firstIndex(where: { $0.id == next.id }) { equipment[index] = next }
+                else { equipment.append(next) }
             }
         }
         .sheet(item: $openingEditor) { item in
@@ -344,6 +370,7 @@ private struct RoomPlanView: View {
     private func persist() {
         var edited = room
         edited.plan = draft
+        edited.equipment = equipment
         do { try save(edited); room = edited }
         catch { self.error = "Не удалось сохранить план. Предыдущий план не изменён." }
     }
@@ -467,6 +494,7 @@ private struct RoomCanvasTransform {
 
 private struct RoomPlanCanvas: View {
     let plan: RenovationRoomPlan
+    let equipment: [RoomSchematicItem]
     let activeWall: Int
     let edit: Bool
     let move: (Int, RoomPoint) -> Void
@@ -509,6 +537,14 @@ private struct RoomPlanCanvas: View {
                     }
                     context.stroke(Path { $0.move(to: point(item.offset)); $0.addLine(to: point(item.offset+item.width)) },
                                    with: .color(item.kind == .window ? .blue : .orange), lineWidth: 6)
+                }
+                for item in equipment {
+                    guard let footprint = item.footprint(in: plan), let first = footprint.first else { continue }
+                    let shape = Path { p in
+                        p.move(to: t.project(first)); p.addLines(footprint.dropFirst().map { t.project($0) }); p.closeSubpath()
+                    }
+                    context.fill(shape, with: .color(.teal.opacity(0.25)))
+                    context.stroke(shape, with: .color(.teal), lineWidth: 1.6)
                 }
                 if edit {
                     for point in contour {
@@ -563,5 +599,125 @@ private extension View {
             get: { !error.wrappedValue.isEmpty }, set: { if !$0 { error.wrappedValue = "" } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(error.wrappedValue) }
+    }
+}
+
+private func equipmentName(_ item: RoomEquipmentPreset) -> String {
+    switch item {
+    case .vanity: return "Тумба с раковиной"
+    case .toilet: return "Унитаз"
+    case .shower: return "Душ"
+    case .washer: return "Стиральная машина"
+    case .dryer: return "Сушильная машина"
+    case .cabinet: return "Шкафчик"
+    case .mirror: return "Зеркало"
+    case .radiator: return "Радиатор"
+    case .saunaBench: return "Полок сауны"
+    case .saunaHeater: return "Каменка"
+    case .socket: return "Розетка"
+    case .lightSwitch: return "Выключатель"
+    case .custom: return "Произвольный предмет"
+    case .sofa: return "Диван"
+    case .armchair: return "Кресло"
+    case .bed: return "Кровать"
+    case .table: return "Стол"
+    case .chair: return "Стул"
+    case .desk: return "Письменный стол"
+    case .fridge: return "Холодильник"
+    case .stove: return "Плита"
+    case .dishwasher: return "Посудомоечная машина"
+    case .bathtub: return "Ванна"
+    case .wardrobe: return "Шкаф"
+    }
+}
+
+private struct RoomEquipmentSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var preset: RoomEquipmentPreset
+    @State private var free: Bool
+    @State private var wall: Int
+    @State private var offset: String
+    @State private var left: String
+    @State private var top: String
+    @State private var turns: Int
+    @State private var width: String
+    @State private var depth: String
+    @State private var height: String
+    @State private var bottom: String
+    @State private var error = ""
+    let value: RoomSchematicItem
+    let plan: RenovationRoomPlan
+    let apply: (RoomSchematicItem) throws -> Void
+    private var minX: Int64 { plan.vertices.map(\.x).min() ?? 0 }
+    private var minY: Int64 { plan.vertices.map(\.y).min() ?? 0 }
+
+    init(value: RoomSchematicItem, plan: RenovationRoomPlan, selectedWall: Int, apply: @escaping (RoomSchematicItem) throws -> Void) {
+        self.value = value; self.plan = plan; self.apply = apply
+        _preset = State(initialValue: value.preset)
+        _width = State(initialValue: formatMetres(value.width))
+        _depth = State(initialValue: formatMetres(value.depth))
+        _height = State(initialValue: formatMetres(value.height))
+        _bottom = State(initialValue: formatMetres(value.bottom))
+        let x1 = plan.vertices.map(\.x).min() ?? 0, x2 = plan.vertices.map(\.x).max() ?? 0
+        let y1 = plan.vertices.map(\.y).min() ?? 0, y2 = plan.vertices.map(\.y).max() ?? 0
+        switch value.position {
+        case let .wall(_,_,d):
+            _free = State(initialValue: false); _wall = State(initialValue: value.wallIndex(in: plan) ?? selectedWall)
+            _offset = State(initialValue: formatMetres(d)); _turns = State(initialValue: 0)
+            _left = State(initialValue: formatMetres((x2-x1)/2)); _top = State(initialValue: formatMetres((y2-y1)/2))
+        case let .free(center,t):
+            _free = State(initialValue: true); _wall = State(initialValue: selectedWall)
+            _offset = State(initialValue: "0"); _turns = State(initialValue: t)
+            _left = State(initialValue: formatMetres(center.x-x1)); _top = State(initialValue: formatMetres(center.y-y1))
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Предмет", selection: $preset) {
+                    ForEach(RoomEquipmentPreset.allCases) { Text(equipmentName($0)).tag($0) }
+                }
+                Picker("Размещение", selection: $free) { Text("У стены").tag(false); Text("Свободное").tag(true) }
+                if free {
+                    metreField("До центра от левого края, м", $left); metreField("До центра от верхнего края, м", $top)
+                    Picker("Поворот", selection: $turns) {
+                        ForEach(0..<4) { Text("\($0*90)°").tag($0) }
+                    }
+                } else {
+                    Picker("Стена", selection: $wall) {
+                        ForEach(plan.vertices.indices, id: \.self) { Text("Стена \($0+1)").tag($0) }
+                    }
+                    metreField("От начала стены, м", $offset)
+                }
+                metreField("Ширина, м", $width); metreField("Глубина, м", $depth)
+                metreField("Высота, м", $height); metreField("Нижняя грань от пола, м", $bottom)
+            }
+            .onChange(of: preset) { _, resolved in
+                let s = resolved.size
+                width = formatMetres(s.width); depth = formatMetres(s.depth)
+                height = formatMetres(s.height); bottom = formatMetres(s.bottom)
+            }
+            .navigationTitle("Мебель и оборудование")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Применить") {
+                        do {
+                            var v = value; v.preset = preset
+                            v.width = try metres(width); v.depth = try metres(depth)
+                            v.height = try metres(height); v.bottom = try metres(bottom)
+                            if free {
+                                v.position = try .free(center: RoomPoint(minX+metres(left),minY+metres(top)), quarterTurns: turns)
+                            } else {
+                                v.position = try .wall(start: plan.vertices[wall], end: plan.vertices[(wall+1)%plan.vertices.count],
+                                                       offset: metres(offset))
+                            }
+                            try apply(v); dismiss()
+                        } catch { self.error = "Предмет должен помещаться внутри контура и по высоте. Проверьте стену, отступ и размеры." }
+                    }
+                }
+            }.roomError($error)
+        }
     }
 }
