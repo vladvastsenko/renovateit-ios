@@ -25,4 +25,64 @@ final class RenovateNavigationTests: XCTestCase {
             back.tap()
         }
     }
+
+    func testRoomPaintPDFCanBeSavedAndReopenedAfterRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let suffix = UUID().uuidString.prefix(6)
+        let project = "QA Project \(suffix)"
+        let room = "QA Room \(suffix)"
+        app.launchArguments += ["-renovate.welcome.seen.v1", "YES", "-renovate.settings.language", "ru"]
+
+        func tap(_ element: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 10), element.debugDescription)
+            for _ in 0..<6 where !element.isHittable { app.swipeUp() }
+            XCTAssertTrue(element.isHittable, element.debugDescription)
+            element.tap()
+        }
+        func enter(_ value: String, in field: XCUIElement) {
+            tap(field)
+            field.typeText(value)
+        }
+        func openProjects() {
+            if app.buttons["Продолжить"].exists { app.buttons["Продолжить"].tap() }
+            XCTAssertTrue(app.navigationBars["RenovateIt"].waitForExistence(timeout: 10))
+            tap(app.descendants(matching: .any)["home.rooms"].firstMatch)
+        }
+
+        app.launch()
+        openProjects()
+        tap(app.buttons["Добавить проект"])
+        let newProject = app.alerts["Новый проект"]
+        enter(project, in: newProject.textFields.firstMatch)
+        tap(newProject.buttons["Создать"])
+        tap(app.staticTexts[project])
+        tap(app.buttons["Добавить помещение"])
+        enter(room, in: app.textFields["Название помещения"])
+        enter("3", in: app.textFields["Ширина, м"])
+        enter("4", in: app.textFields["Длина, м"])
+        enter("2", in: app.textFields["Высота стен, м"])
+        tap(app.navigationBars["Новое помещение"].buttons["Создать"])
+
+        tap(app.staticTexts[room])
+        tap(app.staticTexts["Краска"])
+        enter("8", in: app.textFields["Укрывистость, м²/л"])
+        enter("5", in: app.textFields["Объём банки, л"])
+        enter("30", in: app.textFields["Цена банки"])
+        tap(app.buttons["Рассчитать"])
+        XCTAssertTrue(app.navigationBars["Сколько купить"].waitForExistence(timeout: 10))
+        tap(app.buttons["room.results.save"])
+        XCTAssertTrue(app.staticTexts["PDF сохранён в разделе «Сохранённые PDF» этого помещения."].waitForExistence(timeout: 10))
+        
+        app.terminate()
+        app.launch()
+        openProjects()
+        tap(app.staticTexts[project])
+        tap(app.staticTexts[room])
+        tap(app.staticTexts["Сохранённые PDF"])
+        XCTAssertTrue(app.navigationBars["Сохранённые PDF"].waitForExistence(timeout: 10))
+        tap(app.staticTexts["Краска"])
+        XCTAssertTrue(app.buttons["Поделиться PDF"].waitForExistence(timeout: 10),
+                      "A share action is exposed only for a PDF loaded by PDFKit")
+    }
 }
