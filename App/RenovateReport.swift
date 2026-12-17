@@ -6,7 +6,7 @@ import UIKit
 /// A read-only PDF export. Never modifies the project or uploads it.
 struct RenovateReport: FileDocument {
     static var readableContentTypes: [UTType] { [.pdf] }
-    private let data: Data
+    let data: Data
 
     init(configuration: ReadConfiguration) throws {
         guard let data = configuration.file.regularFileContents else {

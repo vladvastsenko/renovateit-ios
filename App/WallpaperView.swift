@@ -260,6 +260,11 @@ struct WallpaperView: View {
                         Text("\(roll.existing ? "Остаток" : "Рулон") №\(roll.id) · осталось \(roll.remaining) мм")
                     }
                 }
+                if let roomID {
+                    ProjectResultSaveButton(roomID: roomID, kind: .wallpaper) {
+                        WallpaperPDF.render(result, walls: calculatedWalls, rollWidth: calculatedWidth)
+                    }
+                }
             }.navigationTitle("Раскрой обоев")
                 .toolbar {
                     Button {

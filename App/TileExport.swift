@@ -18,7 +18,7 @@ enum TileExportFormat: String, CaseIterable, Identifiable {
 
 struct TileExportFile: FileDocument {
     static var readableContentTypes: [UTType] { [.pdf,.png,.jpeg] }
-    private let data: Data
+    let data: Data
 
     init(data: Data) { self.data = data }
 

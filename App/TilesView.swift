@@ -296,6 +296,11 @@ struct TilesView: View {
                     }.navigationTitle("Ведомость раскроя")
                 }
             }
+            if let roomID {
+                ProjectResultSaveButton(roomID: roomID, kind: .tiles) {
+                    try TileExporter.make(result, format: .pdf, locale: locale).data
+                }
+            }
         }.navigationTitle("Раскладка плитки")
             .toolbar {
                 ToolbarItem(placement:.topBarTrailing) {

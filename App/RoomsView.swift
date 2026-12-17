@@ -125,8 +125,11 @@ private struct RoomProjectView: View {
         }
         .confirmationDialog("Удалить проект и все его помещения?", isPresented: $confirmingProject, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {
-                do { try model.change { $0.removeAll { $0.id == projectID } }; dismiss() }
-                catch { self.error = "Не удалось удалить проект." }
+                let roomIDs = project?.rooms.map(\.id) ?? []
+                do { try model.change { $0.removeAll { $0.id == projectID } } }
+                catch { self.error = "Не удалось удалить проект."; return }
+                if RoomResultArchiveView.purge(roomIDs) { dismiss() }
+                else { self.error = "Проект удалён, но локальные PDF не удалось очистить." }
             }
         }
         .confirmationDialog("Удалить помещение?", isPresented: $confirmingRoom, titleVisibility: .visible) {
@@ -135,7 +138,10 @@ private struct RoomProjectView: View {
                     do { try model.change { projects in
                         guard let i = projects.firstIndex(where: { $0.id == projectID }) else { throw RoomBookError.invalidCollection }
                         projects[i].rooms.removeAll { $0.id == id }
-                    } } catch { self.error = "Не удалось удалить помещение." }
+                    } } catch { self.error = "Не удалось удалить помещение."; return }
+                    if !RoomResultArchiveView.purge([id]) {
+                        self.error = "Помещение удалено, но локальные PDF не удалось очистить."
+                    }
                 }
             }
         }
@@ -258,6 +264,9 @@ private struct RoomPlanView: View {
                     square("Пол без препятствий", m.netFloor)
                     square("Стены без проёмов", m.netWalls)
                 }
+            }
+            Section("Результаты расчётов") {
+                NavigationLink("Сохранённые PDF") { RoomResultArchiveView(roomID: room.id) }
             }
             Section("Расчёты по плану") {
                 let current = RenovationRoom(name: room.name, plan: draft, id: room.id)

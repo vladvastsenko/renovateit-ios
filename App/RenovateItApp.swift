@@ -177,6 +177,9 @@ struct PaintView: View {
                         }
                         purchase("Дешевле", result.estimate.cheapest, result)
                         purchase("Меньше остатка", result.estimate.leastLeftover, result)
+                        if let sourceRoom {
+                            ProjectResultSaveButton(roomID: sourceRoom.id, kind: .paint) { report(result).data }
+                        }
                         Button("Сохранить PDF", systemImage: "square.and.arrow.up") {
                             document = report(result)
                             exporting = true

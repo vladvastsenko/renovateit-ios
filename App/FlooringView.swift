@@ -347,7 +347,7 @@ struct FlooringView: View {
                 Section("План") { preview(r).frame(height:230).accessibilityLabel("План раскладки досок") }
                 Section("Ведомость раскроя") {
                     NavigationLink("Открыть раскрой") { cutList(r) }
-                    NavigationLink("Экспорт PDF") { FlooringExportView(result:r) }
+                    NavigationLink("Экспорт PDF") { FlooringExportView(result:r, roomID: roomID) }
                 }
             }.navigationTitle("Раскладка пола")
         }

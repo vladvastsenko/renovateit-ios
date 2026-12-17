@@ -4,6 +4,7 @@ import RenovateCore
 
 struct FlooringExportView: View {
     let result: FlooringResult
+    let roomID: UUID?
     @Environment(\.locale) private var locale
     @State private var document: URL?
     @State private var generating = false
@@ -19,6 +20,11 @@ struct FlooringExportView: View {
                 }
             }
             if let document {
+                if let roomID {
+                    ProjectResultSaveButton(roomID: roomID, kind: .flooring) {
+                        try Data(contentsOf: document, options: .mappedIfSafe)
+                    }
+                }
                 ShareLink(item:document) { Label("Поделиться PDF или сохранить в «Файлы»", systemImage:"square.and.arrow.up") }
             } else {
                 Button("Подготовить PDF") { generate() }.disabled(generating)
