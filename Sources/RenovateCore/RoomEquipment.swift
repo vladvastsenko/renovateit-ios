@@ -98,10 +98,19 @@ public struct RoomSchematicItem: Identifiable, Codable, Equatable {
                 let a = plan.vertices[i], b = plan.vertices[(i+1)%plan.vertices.count]
                 return total + Decimal(a.x)*Decimal(b.y) - Decimal(b.x)*Decimal(a.y)
             }
-            let sign = sum > 0 ? 1.0 : -1.0
-            points = [(offset,0),(offset+width,0),(offset+width,depth),(offset,depth)].map { along,inward in
-                (Double(start.x)+ux*Double(along)-sign*uy*Double(inward),
-                 Double(start.y)+uy*Double(along)+sign*ux*Double(inward))
+            let sign: Double = sum > 0 ? 1 : -1
+            let originX = Double(start.x)
+            let originY = Double(start.y)
+            let inwardX = -sign * uy
+            let inwardY = sign * ux
+            let offsets: [(Int64, Int64)] = [(offset, 0), (offset + width, 0),
+                                             (offset + width, depth), (offset, depth)]
+            points = offsets.map { pair -> (Double, Double) in
+                let along = Double(pair.0)
+                let inward = Double(pair.1)
+                let x = originX + ux * along + inwardX * inward
+                let y = originY + uy * along + inwardY * inward
+                return (x, y)
             }
         }
         let limit = Double(RenovationRoomPlan.limit)
