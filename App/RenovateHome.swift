@@ -1,7 +1,9 @@
 import SwiftUI
+import RenovateCore
 
 struct RenovateHome: View {
     @AppStorage("renovate.welcome.seen.v1") private var welcomed = false
+    @AppStorage(RenovatePreferences.Key.language) private var language = "en"
 
     var body: some View {
         NavigationStack {
@@ -10,6 +12,24 @@ struct RenovateHome: View {
                     VStack(alignment: .leading, spacing: 14) {
                         NavigationLink { PaintView() } label: {
                             module("Краска", subtitle: "Расход, запас и фасовки", icon: "paintbrush.pointed")
+                        }
+                        NavigationLink { RoomsView() } label: {
+                            module("Проекты", subtitle: "Помещения, проёмы и планы", icon: "square.dashed")
+                        }
+                        NavigationLink { FlooringView() } label: {
+                            module("Напольные покрытия", subtitle: "Паркет, ламинат и винил", icon: "rectangle.split.3x1")
+                        }
+                        NavigationLink { TilesView() } label: {
+                            module("Плитка", subtitle: "Раскладка и ведомость раскроя", icon: "square.grid.3x3")
+                        }
+                        NavigationLink { WallpaperView() } label: {
+                            module("Обои", subtitle: "Рулоны, остатки и раппорт", icon: "rectangle.portrait")
+                        }
+                        NavigationLink { CatalogView() } label: {
+                            module("Мои материалы", subtitle: "Свой каталог и штрихкоды", icon: "barcode")
+                        }
+                        NavigationLink { RenovateSettingsView() } label: {
+                            module("Настройки", subtitle: "Язык, валюта и единицы", icon: "gearshape")
                         }
                         NavigationLink { RenovateGuide() } label: {
                             module("Справка", subtitle: "Расчёт и работа с материалами", icon: "book.closed")
@@ -31,6 +51,12 @@ struct RenovateHome: View {
                             .frame(width: proxy.size.width, height: proxy.size.height)
                             .accessibilityLabel("RenovateIt")
                     }
+                    Picker("Язык", selection: $language) {
+                        ForEach(RenovatePreferences.languages) { option in
+                            Text(verbatim: option.name).tag(option.tag)
+                        }
+                    }
+                    .pickerStyle(.menu)
                     Button("Продолжить") { welcomed = true }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
@@ -40,6 +66,7 @@ struct RenovateHome: View {
                 .background(Color(uiColor: .systemBackground))
             }
         }
+        .renovateSettingsEnvironment()
         .tint(Color(red: 0.06, green: 0.32, blue: 0.52))
     }
 

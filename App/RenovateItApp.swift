@@ -17,6 +17,9 @@ struct PaintView: View {
         var price = ""
     }
     @Environment(\.locale) private var locale
+    let sourceRoom: RenovationRoom?
+
+    init(sourceRoom: RenovationRoom? = nil) { self.sourceRoom = sourceRoom }
     @State private var width = ""
     @State private var length = ""
     @State private var height = ""
@@ -48,7 +51,7 @@ struct PaintView: View {
 
     private func restoreDraft() {
         guard !restored else { return }
-        if let prior = try? JSONDecoder().decode(Draft.self, from: savedDraft),
+        if sourceRoom == nil, let prior = try? JSONDecoder().decode(Draft.self, from: savedDraft),
            (1...12).contains(prior.cans.count), (1...20).contains(prior.coats),
            Set(prior.cans.map(\.id)).count == prior.cans.count {
             width = prior.width; length = prior.length; height = prior.height
@@ -74,9 +77,15 @@ struct PaintView: View {
     }
 
     private func calculate() throws -> Result {
-        let area = try PaintEstimator.area(width: decimal(width), length: decimal(length),
+        let area: Decimal
+        if let sourceRoom {
+            let measures = try sourceRoom.plan.metrics()
+            area = Decimal(measures.netWalls + (ceiling ? measures.grossFloor : 0))
+        } else {
+            area = try PaintEstimator.area(width: decimal(width), length: decimal(length),
                                            height: decimal(height), openings: decimal(openings),
                                            includeCeiling: ceiling)
+        }
         let packages = try cans.map { row -> PaintCan in
             let ml = try decimal(row.size) * 1000
             guard ml >= 1, ml <= 100_000 else { throw PaintError.invalidInput }
@@ -101,10 +110,15 @@ struct PaintView: View {
     private var form: some View {
         Form {
             Section("Помещение") {
-                TextField("Длина, м", text: $length).keyboardType(.decimalPad)
-                TextField("Ширина, м", text: $width).keyboardType(.decimalPad)
-                TextField("Высота, м", text: $height).keyboardType(.decimalPad)
-                TextField("Суммарная площадь проёмов, м²", text: $openings).keyboardType(.decimalPad)
+                if let sourceRoom {
+                    Text(sourceRoom.name)
+                    Text("Площадь стен и проёмов берётся из плана.").font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    TextField("Длина, м", text: $length).keyboardType(.decimalPad)
+                    TextField("Ширина, м", text: $width).keyboardType(.decimalPad)
+                    TextField("Высота, м", text: $height).keyboardType(.decimalPad)
+                    TextField("Суммарная площадь проёмов, м²", text: $openings).keyboardType(.decimalPad)
+                }
                 Toggle("Включить потолок", isOn: $ceiling)
             }
             Section("Краска") {
@@ -138,7 +152,7 @@ struct PaintView: View {
         form.navigationTitle("RenovateIt · Краска")
             .onAppear(perform: restoreDraft)
             .onChange(of: draft) { _, snapshot in
-                if restored, let data = try? JSONEncoder().encode(snapshot) { savedDraft = data }
+                if restored, sourceRoom == nil, let data = try? JSONEncoder().encode(snapshot) { savedDraft = data }
             }
             .navigationDestination(isPresented: $showResult) {
                 switch Swift.Result(catching: calculate) {
@@ -190,9 +204,10 @@ struct PaintView: View {
             return rows
         }
         return RenovateReport(title: "Расчёт краски", sections: [
-            ("Параметры", ["Комната: " + length + " × " + width + " × " + height + " м",
-                           "Площадь проёмов: " + openings + " м²",
-                           "Слоёв: " + String(coats), "Запас: " + reserve + " %"]),
+            ("Параметры", (sourceRoom.map { ["Помещение: " + $0.name] }
+                ?? ["Комната: " + length + " × " + width + " × " + height + " м",
+                    "Площадь проёмов: " + openings + " м²"])
+                + ["Слоёв: " + String(coats), "Запас: " + reserve + " %"]),
             ("Итого", ["Площадь: " + number(estimate.area) + " м²",
                        "Нужно с запасом: " + number(estimate.requiredLitres, digits: 6) + " л"]),
             ("Дешевле", lines(estimate.cheapest)),
