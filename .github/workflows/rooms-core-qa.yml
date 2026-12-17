@@ -1,0 +1,16 @@
+name: Rooms core QA
+on:
+  push:
+    branches:
+      - qa/ios-rooms-linux
+permissions:
+  contents: read
+jobs:
+  room-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swiftc -frontend -parse App/RoomsView.swift App/RoomPlanPDF.swift
+      - run: swift test --filter 'RoomsTests|RoomEquipmentTests'
