@@ -35,8 +35,9 @@ final class RenovateNavigationTests: XCTestCase {
         app.launchArguments += ["-renovate.welcome.seen.v1", "YES", "-renovate.settings.language", "ru"]
 
         func tap(_ element: XCUIElement) {
-            XCTAssertTrue(element.waitForExistence(timeout: 10), element.debugDescription)
-            for _ in 0..<6 where !element.isHittable { app.swipeUp() }
+            if !element.waitForExistence(timeout: 2) || !element.isHittable {
+                for _ in 0..<6 where !element.isHittable { app.swipeUp() }
+            }
             XCTAssertTrue(element.isHittable, element.debugDescription)
             element.tap()
         }
@@ -73,7 +74,7 @@ final class RenovateNavigationTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Сколько купить"].waitForExistence(timeout: 10))
         tap(app.buttons["room.results.save"])
         XCTAssertTrue(app.staticTexts["PDF сохранён в разделе «Сохранённые PDF» этого помещения."].waitForExistence(timeout: 10))
-        
+
         app.terminate()
         app.launch()
         openProjects()
