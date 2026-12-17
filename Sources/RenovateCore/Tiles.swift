@@ -37,9 +37,18 @@ public struct TilePoint: Sendable {
     fileprivate init(_ x: Double, _ y: Double) { self.x = x; self.y = y }
 }
 
+/// Rectangular hole/obstacle measured from the surface's top-left corner, in micrometres.
+public struct TileCutout: Sendable {
+    public let x, y, width, height: Int
+    public init(x: Int, y: Int, width: Int, height: Int) {
+        self.x = x; self.y = y; self.width = width; self.height = height
+    }
+}
+
 public struct TilePiece: Identifiable, Sendable {
     public let id, width, height: Int
-    public let polygon: [TilePoint]
+    /// Convex fragments of one connected piece, excluding openings and splitting at no area.
+    public let polygons: [[TilePoint]]
     public let full, reusableRectangle, narrow, belowHalf: Bool
     public let areaM2: Double
 }
@@ -55,6 +64,7 @@ public struct TileLayout: Sendable {
     public let cuts: [TileCut]
     public let stock, packs, purchasedTiles: Int
     public let installedM2: Double
+    public let surfaceWidth, surfaceHeight: Int
     public let cost: Decimal
     public var full: Int { pieces.filter(\.full).count }
     public var trimmed: Int { pieces.count - full }
@@ -70,8 +80,9 @@ public enum TileEstimator {
     private static let areaDivisor = 1e12
 
     /// A finite comparison, ranked for usable edge cuts before packs/price, matching Android.
-    public static func compare(width: Int, height: Int, spec: TileSpec, placement: TilePlacement) throws -> [TileLayout] {
-        let baseline = try layout(width: width, height: height, spec: spec, placement: placement)
+    public static func compare(width: Int, height: Int, spec: TileSpec, placement: TilePlacement,
+                               cutouts: [TileCutout] = []) throws -> [TileLayout] {
+        let baseline = try layout(width: width, height: height, spec: spec, placement: placement, cutouts: cutouts)
         if placement.startAtFloor { return [baseline] }
         let x = (spec.width + spec.joint) / 2, y = (spec.height + spec.joint) / 2
         let shifts = [(0, 0), (x, 0), (0, y), (x, y)]
@@ -84,7 +95,7 @@ public enum TileEstimator {
         for candidate in alternate where !visited.contains(candidate) {
             visited.append(candidate)
             try Task.checkCancellation()
-            if let result = try? layout(width: width, height: height, spec: spec, placement: candidate) {
+            if let result = try? layout(width: width, height: height, spec: spec, placement: candidate, cutouts: cutouts) {
                 results.append(result)
             }
         }
@@ -100,7 +111,8 @@ public enum TileEstimator {
 
     /// One rectangular floor or wall elevation. The grid may be rotated; every cell
     /// is clipped against the surface polygon in grid space.
-    public static func layout(width: Int, height: Int, spec: TileSpec, placement: TilePlacement) throws -> TileLayout {
+    public static func layout(width: Int, height: Int, spec: TileSpec, placement: TilePlacement,
+                              cutouts: [TileCutout] = []) throws -> TileLayout {
         guard (1...(maxDimension * 3)).contains(width), (1...(maxDimension * 3)).contains(height),
               (1...maxDimension).contains(spec.width), (1...maxDimension).contains(spec.height),
               (0...min(spec.width, spec.height)).contains(spec.joint),
@@ -111,6 +123,10 @@ public enum TileEstimator {
               (-maxDimension...maxDimension).contains(placement.shiftX), (-maxDimension...maxDimension).contains(placement.shiftY),
               !placement.startAtFloor || (placement.angle == 0 && placement.centered && placement.shiftX == 0 && placement.shiftY == 0)
         else { throw TileLayoutError.invalidInput }
+        guard cutouts.count <= 32, cutouts.allSatisfy({
+            $0.x >= 0 && $0.x < width && $0.y >= 0 && $0.y < height &&
+            $0.width > 0 && $0.width <= width-$0.x && $0.height > 0 && $0.height <= height-$0.y
+        }) else { throw TileLayoutError.invalidInput }
         let angle = placement.angle * Double.pi / 180
         let c = cos(angle), s = sin(angle)
         let w = Double(width), h = Double(height)
@@ -118,6 +134,11 @@ public enum TileEstimator {
         func toWorld(_ p: TilePoint) -> TilePoint { TilePoint(c*p.x-s*p.y, s*p.x+c*p.y) }
         let outline = [TilePoint(0,0), TilePoint(w,0), TilePoint(w,h), TilePoint(0,h)].map(toGrid)
         let b = bounds(outline)
+        let voids = cutouts.map { hole -> (shape: [TilePoint], bounds: Bounds) in
+            let x = Double(hole.x), y = Double(hole.y), xmax = Double(hole.x+hole.width), ymax = Double(hole.y+hole.height)
+            let shape = [TilePoint(x,y), TilePoint(xmax,y), TilePoint(xmax,ymax), TilePoint(x,ymax)].map(toGrid)
+            return (shape,bounds(shape))
+        }
         let dw = Double(spec.width), dh = Double(spec.height)
         let px = spec.width + spec.joint, py = spec.height + spec.joint
         let pitchX = Double(px), pitchY = Double(py)
@@ -130,21 +151,33 @@ public enum TileEstimator {
         let sy = placement.startAtFloor ? h-dh :
             b.minY + (placement.centered ? phase(b.height,dh,pitchY) : 0) + Double(mod(placement.shiftY,py*rowPeriod))
         var pieces = [TilePiece]()
-        func addCell(_ x: Double, _ y: Double, vertical: Bool = false) {
+        func addCell(_ x: Double, _ y: Double, vertical: Bool = false) throws {
             let cw = vertical ? dh : dw, ch = vertical ? dw : dh
             guard x < b.maxX, x+cw > b.minX, y < b.maxY, y+ch > b.minY else { return }
             let p = clip(outline, x:x, y:y, width:cw, height:ch)
             guard p.count >= 3 else { return }
-            let e = bounds(p), area = polygonArea(p)
-            guard e.width > eps, e.height > eps, area > eps else { return }
-            let rectangle = abs(area - e.width * e.height) <= max(eps, area * 1e-12)
-            let full = rectangle && abs(e.width-cw) < eps && abs(e.height-ch) < eps
-            let pw = snapUp(vertical ? e.height : e.width, spec.width)
-            let ph = snapUp(vertical ? e.width : e.height, spec.height)
-            let half = !full && (placement.startAtFloor ? Double(vertical ? ph : pw)*2 < cw : pw*2 < spec.width || ph*2 < spec.height)
-            let narrow = !full && (half || (placement.startAtFloor ? (vertical ? ph : pw) : min(pw,ph)) < spec.narrow)
-            pieces.append(TilePiece(id: pieces.count+1, width: pw, height: ph, polygon: p.map(toWorld), full: full,
-                                    reusableRectangle: rectangle, narrow: narrow, belowHalf: half, areaM2: area/areaDivisor))
+            guard polygonArea(p) > eps else { return }
+            var fragments = [p]
+            for hole in voids where x < hole.bounds.maxX && x+cw > hole.bounds.minX &&
+                y < hole.bounds.maxY && y+ch > hole.bounds.minY {
+                fragments = fragments.flatMap { subtract(hole.shape, from:$0) }
+                if fragments.isEmpty { return }
+                guard fragments.count <= 256 else { throw TileLayoutError.tooManyCells }
+            }
+            for group in connectedPieces(fragments) {
+                let e = bounds(group.flatMap { $0 }), area = group.reduce(0) { $0 + polygonArea($1) }
+                guard e.width > eps, e.height > eps, area > eps else { continue }
+                let rectangle = abs(area - e.width * e.height) <= max(eps, area * 1e-12)
+                let full = rectangle && abs(e.width-cw) < eps && abs(e.height-ch) < eps
+                let pw = snapUp(vertical ? e.height : e.width, spec.width)
+                let ph = snapUp(vertical ? e.width : e.height, spec.height)
+                let half = !full && (placement.startAtFloor ? Double(vertical ? ph : pw)*2 < cw : pw*2 < spec.width || ph*2 < spec.height)
+                let narrow = !full && (half || (placement.startAtFloor ? (vertical ? ph : pw) : min(pw,ph)) < spec.narrow)
+                guard pieces.count < 100_000 else { throw TileLayoutError.tooManyCells }
+                pieces.append(TilePiece(id: pieces.count+1, width: pw, height: ph, polygons: group.map { $0.map(toWorld) },
+                                        full: full, reusableRectangle: rectangle, narrow: narrow, belowHalf: half,
+                                        areaM2: area/areaDivisor))
+            }
         }
 
         if placement.pattern == .herringbone {
@@ -170,7 +203,7 @@ public enum TileEstimator {
                     for k in k0...k1 {
                         let x = bx+Double(k)*sw, y = by-Double(k)*sw
                         if x < hiX && x+dx > loX && y < hiY && y+dy > loY {
-                            addCell(ox+x, oy+y, vertical: vertical != (spec.width < spec.height))
+                            try addCell(ox+x, oy+y, vertical: vertical != (spec.width < spec.height))
                         }
                     }
                 }
@@ -185,7 +218,7 @@ public enum TileEstimator {
                 let x0 = sx + Double(mod(row,rowPeriod))*pitchX/Double(rowPeriod)
                 let y = sy + Double(row)*pitchY
                 let low = Int(floor((b.minX-x0-dw)/pitchX)), high = Int(ceil((b.maxX-x0)/pitchX))
-                for col in low...high { addCell(x0+Double(col)*pitchX,y) }
+                for col in low...high { try addCell(x0+Double(col)*pitchX,y) }
             }
         }
 
@@ -196,7 +229,7 @@ public enum TileEstimator {
         let packs = NSDecimalNumber(decimal: rounded).intValue
         return TileLayout(spec:spec, placement:placement, pieces:pieces, cuts:cuts, stock:stock, packs:packs,
                           purchasedTiles:packs*spec.perPack, installedM2:pieces.reduce(0){$0+$1.areaM2},
-                          cost:Decimal(packs)*spec.packPrice)
+                          surfaceWidth:width, surfaceHeight:height,cost:Decimal(packs)*spec.packPrice)
     }
 
     private static func mod(_ a: Int, _ b: Int) -> Int { let r = a%b; return r < 0 ? r+b : r }
@@ -231,24 +264,74 @@ public enum TileEstimator {
         return a.gap <= b.gap ? center : center+pitch/2
     }
 
-    private static func clip(_ points: [TilePoint], x: Double, y: Double, width: Double, height: Double) -> [TilePoint] {
-        func cut(_ input: [TilePoint], by value: (TilePoint)->Double) -> [TilePoint] {
-            guard var prev = input.last else { return [] }
-            var a = value(prev), output = [TilePoint]()
-            for next in input {
-                let b = value(next)
-                if (a >= 0) != (b >= 0) {
-                    let t = a/(a-b)
-                    output.append(TilePoint(prev.x+t*(next.x-prev.x),prev.y+t*(next.y-prev.y)))
-                }
-                if b >= 0 { output.append(next) }
-                a = b; prev = next
+    private static func halfPlane(_ input: [TilePoint], by value: (TilePoint)->Double) -> [TilePoint] {
+        guard var prev = input.last else { return [] }
+        var a = value(prev), output = [TilePoint]()
+        for next in input {
+            let b = value(next)
+            if (a >= 0) != (b >= 0) {
+                let t = a/(a-b)
+                output.append(TilePoint(prev.x+t*(next.x-prev.x),prev.y+t*(next.y-prev.y)))
             }
-            return output
+            if b >= 0 { output.append(next) }
+            a = b; prev = next
         }
-        let left = cut(points){ $0.x-x }, right = cut(left){ x+width-$0.x }
-        let top = cut(right){ $0.y-y }
-        return cut(top){ y+height-$0.y }
+        return output
+    }
+
+    private static func clip(_ points: [TilePoint], x: Double, y: Double, width: Double, height: Double) -> [TilePoint] {
+        let left = halfPlane(points){ $0.x-x }, right = halfPlane(left){ x+width-$0.x }
+        let top = halfPlane(right){ $0.y-y }
+        return halfPlane(top){ y+height-$0.y }
+    }
+
+    /// The intersection left after all four half planes is the discarded void. Each
+    /// rejected exterior part is disjoint by construction, including overlapping voids.
+    private static func subtract(_ hole: [TilePoint], from origin: [TilePoint]) -> [[TilePoint]] {
+        var inner = origin, exterior = [[TilePoint]]()
+        for i in hole.indices {
+            let p = hole[i], q = hole[(i+1)%hole.count]
+            func side(_ v: TilePoint) -> Double { (q.x-p.x)*(v.y-p.y)-(q.y-p.y)*(v.x-p.x) }
+            let outer = halfPlane(inner) { -side($0) }
+            if outer.count >= 3, polygonArea(outer) > eps { exterior.append(outer) }
+            inner = halfPlane(inner,by:side)
+            // No intersection with this hole: preserve the unsplit source.
+            if inner.count < 3 || polygonArea(inner) <= eps { return [origin] }
+        }
+        return exterior
+    }
+
+    private static func connectedPieces(_ fragments: [[TilePoint]]) -> [[[TilePoint]]] {
+        if fragments.count <= 1 { return [fragments] }
+        func sharedEdge(_ a: [TilePoint], _ b: [TilePoint]) -> Bool {
+            for i in a.indices {
+                let p = a[i], q = a[(i+1)%a.count]
+                let dx = q.x-p.x, dy = q.y-p.y, length = hypot(dx,dy)
+                if length <= eps { continue }
+                func onLine(_ v: TilePoint) -> Bool { abs(dx*(v.y-p.y)-dy*(v.x-p.x)) <= eps*length }
+                func projection(_ v: TilePoint) -> Double { ((v.x-p.x)*dx+(v.y-p.y)*dy)/length }
+                for j in b.indices {
+                    let r = b[j], s = b[(j+1)%b.count]
+                    guard onLine(r), onLine(s) else { continue }
+                    let f = projection(r), g = projection(s)
+                    if min(length,max(f,g))-max(0,min(f,g)) > eps { return true }
+                }
+            }
+            return false
+        }
+        var remaining = Set(fragments.indices), groups = [[[TilePoint]]]()
+        while let seed = remaining.min() {
+            remaining.remove(seed)
+            var stack = [seed], group = [[TilePoint]]()
+            while let next = stack.popLast() {
+                group.append(fragments[next])
+                let connected = remaining.sorted().filter { sharedEdge(fragments[next],fragments[$0]) }
+                remaining.subtract(connected)
+                stack.append(contentsOf:connected.reversed())
+            }
+            groups.append(group)
+        }
+        return groups
     }
 
     private static func polygonArea(_ p: [TilePoint]) -> Double {

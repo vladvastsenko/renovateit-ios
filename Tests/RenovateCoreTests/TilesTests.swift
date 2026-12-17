@@ -32,7 +32,7 @@ final class TilesTests: XCTestCase {
         spec.joint = 3000
         let pos = TilePlacement(centered:true,startAtFloor:true)
         let r = try TileEstimator.layout(width:1_900_000,height:2_500_000,spec:spec,placement:pos)
-        let bottom = r.pieces.filter { abs(($0.polygon.map(\.y).max() ?? 0)-2_500_000)<0.001 }
+        let bottom = r.pieces.filter { abs(($0.polygons.flatMap{$0}.map(\.y).max() ?? 0)-2_500_000)<0.001 }
         XCTAssertFalse(bottom.isEmpty)
         XCTAssertTrue(bottom.allSatisfy{ $0.height == spec.height })
         XCTAssertEqual(bottom.first?.width,bottom.last?.width)
@@ -56,6 +56,33 @@ final class TilesTests: XCTestCase {
                                                        placement:.init(pattern:.herringbone)))
     }
 
+    func testObstacleMatchesAndroidAtZeroAndDiagonalAngles() throws {
+        for angle in [0.0,45.0] {
+            let r = try TileEstimator.layout(width:2_000_000,height:2_000_000,spec:square,placement:.init(angle:angle),
+                cutouts:[TileCutout(x:500_000,y:500_000,width:1_000_000,height:1_000_000)])
+            XCTAssertEqual(r.installedM2,3,accuracy:1e-8)
+            XCTAssertGreaterThan(r.reviewPieces,0)
+        }
+    }
+
+    func testDoorKeepsGlobalFloorDatum() throws {
+        let r = try TileEstimator.layout(width:2_000_000,height:2_500_000,spec:square,
+            placement:.init(centered:true,startAtFloor:true),
+            cutouts:[TileCutout(x:0,y:1_500_000,width:2_000_000,height:1_000_000)])
+        XCTAssertEqual(r.installedM2,3,accuracy:1e-8)
+        XCTAssertEqual(r.pieces.flatMap{ $0.polygons }.flatMap{ $0 }.map(\.y).max() ?? 0,1_500_000,accuracy:0.001)
+        XCTAssertTrue(r.pieces.contains{ $0.height == 200_000 })
+    }
+
+    func testVoidCanSplitOneCellIntoDistinctReusablePieces() throws {
+        let r = try TileEstimator.layout(width:600_000,height:600_000,spec:square,placement:.init(),
+            cutouts:[TileCutout(x:250_000,y:0,width:100_000,height:600_000)])
+        XCTAssertEqual(r.pieces.count,2)
+        XCTAssertEqual(r.pieces.map(\.width),[250_000,250_000])
+        XCTAssertEqual(r.reviewPieces,0)
+        XCTAssertEqual(r.stock,1)
+    }
+
     func testHalfPatternUsesFullTwoRowPeriod() throws {
         let r0 = try TileEstimator.layout(width:2_000_000,height:2_000_000,spec:square,placement:.init(pattern:.half))
         let r1 = try TileEstimator.layout(width:2_000_000,height:2_000_000,spec:square,placement:.init(pattern:.half,shiftY:600_000))
@@ -66,7 +93,7 @@ final class TilesTests: XCTestCase {
 
     func testGuillotineNeverReusesAFalseOffcutOrComplexPiece() throws {
         func cut(_ id: Int, _ w: Int, _ rectangle: Bool = true) -> TilePiece {
-            TilePiece(id:id,width:w,height:600_000,polygon:[],full:false,reusableRectangle:rectangle,
+            TilePiece(id:id,width:w,height:600_000,polygons:[],full:false,reusableRectangle:rectangle,
                       narrow:false,belowHalf:false,areaM2:Double(w)*600_000/1e12)
         }
         let (eligible, stock) = try TileEstimator.planCuts([cut(1,350_000),cut(2,247_000)],square)

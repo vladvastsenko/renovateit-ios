@@ -24,12 +24,19 @@ struct TilesView: View {
     @State private var output: [TileLayout] = []
     @State private var activeIndex = 0
     @State private var showOutput = false
+    @State private var holes: [HoleDraft] = []
+
+    private struct HoleDraft: Identifiable {
+        let id = UUID()
+        var x = "0", y = "0", width = "", height = ""
+    }
     @State private var errorText: String?
 
     private struct Input: Sendable {
         let w, h: Int
         let spec: TileSpec
         let place: TilePlacement
+        let cutouts: [TileCutout]
     }
 
     var body: some View {
@@ -38,6 +45,17 @@ struct TilesView: View {
                 decimalField("Ширина поверхности, м", $surfaceWidth)
                 decimalField("Длина или высота, м", $surfaceHeight)
             } header: { Text("Прямоугольная поверхность") }
+            Section {
+                ForEach($holes) { $hole in
+                    VStack(alignment:.leading,spacing:9) {
+                        decimalField("От левого края, м", $hole.x)
+                        decimalField("От верхнего края, м", $hole.y)
+                        decimalField("Ширина, м", $hole.width)
+                        decimalField("Высота, м", $hole.height)
+                    }
+                }.onDelete { holes.remove(atOffsets:$0) }
+                Button("Добавить проём или препятствие") { holes.append(HoleDraft()) }.disabled(holes.count >= 32)
+            } header: { Text("Проёмы и препятствия") }
             Section("Плитка и упаковка") {
                 decimalField("Ширина плитки, мм", $width)
                 decimalField("Длина плитки, мм", $height)
@@ -123,8 +141,12 @@ struct TilesView: View {
             place = try TilePlacement(pattern:pattern,angle:NSDecimalNumber(decimal:decimal(angle)).doubleValue,
                                       shiftX:number(shiftX,scale:1000),shiftY:number(shiftY,scale:1000),centered:centered)
         }
+        let cutouts = try holes.map {
+            try TileCutout(x:number($0.x,scale:1_000_000),y:number($0.y,scale:1_000_000),
+                           width:number($0.width,scale:1_000_000),height:number($0.height,scale:1_000_000))
+        }
         return try Input(w:number(surfaceWidth,scale:1_000_000),h:number(surfaceHeight,scale:1_000_000),
-                         spec:spec,place:place)
+                         spec:spec,place:place,cutouts:cutouts)
     }
 
     private func calculate(compare: Bool) {
@@ -134,9 +156,9 @@ struct TilesView: View {
             pending = Task { @MainActor in
                 let worker = Task.detached(priority:.userInitiated) {
                     if compare {
-                        return try TileEstimator.compare(width:input.w,height:input.h,spec:input.spec,placement:input.place)
+                        return try TileEstimator.compare(width:input.w,height:input.h,spec:input.spec,placement:input.place,cutouts:input.cutouts)
                     }
-                    return [try TileEstimator.layout(width:input.w,height:input.h,spec:input.spec,placement:input.place)]
+                    return [try TileEstimator.layout(width:input.w,height:input.h,spec:input.spec,placement:input.place,cutouts:input.cutouts)]
                 }
                 defer { if !Task.isCancelled { pending = nil } }
                 do {
@@ -157,7 +179,7 @@ struct TilesView: View {
         switch error as? TileLayoutError {
         case .tooManyCells: return "Слишком много деталей. Проверьте размеры поверхности и плитки."
         case .noLayout: return "При таких параметрах раскладка не покрывает поверхность."
-        default: return "Проверьте размеры, швы и упаковку. Для ёлочки нужна прямоугольная плитка с разными сторонами."
+        default: return "Проверьте размеры, швы и упаковку. Проёмы должны быть внутри поверхности. Для ёлочки нужны плитки с разными сторонами."
         }
     }
 
@@ -175,7 +197,7 @@ struct TilesView: View {
                 }
             }
             Section("Схема раскладки") {
-                TilePlanPreview(pieces:result.pieces).frame(height:230)
+                TilePlanPreview(result:result).frame(height:230)
                 LabeledContent("Поворот",value:formatted(result.placement.angle)+"°")
                 LabeledContent("Уложено без швов",value:formatted(result.installedM2)+" м²")
                 LabeledContent("Целые / подрезка",value:"\(result.full) / \(result.trimmed)")
@@ -207,28 +229,29 @@ struct TilesView: View {
 }
 
 private struct TilePlanPreview: View {
-    let pieces: [TilePiece]
+    let result: TileLayout
 
     var body: some View {
         Canvas { context,size in
-            var maxX = 0.0, maxY = 0.0
-            for piece in pieces {
-                for p in piece.polygon { maxX = max(maxX,p.x); maxY = max(maxY,p.y) }
-            }
+            let maxX = CGFloat(result.surfaceWidth), maxY = CGFloat(result.surfaceHeight)
             guard maxX > 0, maxY > 0, size.width > 8, size.height > 8 else { return }
             let scale = min((size.width-8)/CGFloat(maxX),(size.height-8)/CGFloat(maxY))
             let left = (size.width-CGFloat(maxX)*scale)/2
             let top = (size.height-CGFloat(maxY)*scale)/2
             func point(_ p: TilePoint) -> CGPoint { CGPoint(x:left+CGFloat(p.x)*scale,y:top+CGFloat(p.y)*scale) }
-            for piece in pieces {
-                guard let first = piece.polygon.first else { continue }
+            context.stroke(Path(CGRect(x:left,y:top,width:maxX*scale,height:maxY*scale)),with:.color(.secondary),lineWidth:0.5)
+            for piece in result.pieces {
                 var path = Path()
-                path.move(to:point(first))
-                for p in piece.polygon.dropFirst() { path.addLine(to:point(p)) }
-                path.closeSubpath()
+                for polygon in piece.polygons {
+                    guard let first = polygon.first else { continue }
+                    path.move(to:point(first))
+                    for p in polygon.dropFirst() { path.addLine(to:point(p)) }
+                    path.closeSubpath()
+                }
                 let tint: Color = piece.narrow ? .orange : piece.full ? .mint : .teal
                 context.fill(path,with:.color(tint.opacity(0.35)))
-                context.stroke(path,with:.color(tint),lineWidth:0.65)
+                // Fragment boundaries are an internal representation, not extra cut lines.
+                if piece.polygons.count == 1 { context.stroke(path,with:.color(tint),lineWidth:0.65) }
             }
         }.accessibilityLabel("План раскладки плитки")
     }
