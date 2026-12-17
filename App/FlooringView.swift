@@ -38,7 +38,6 @@ struct FlooringView: View {
     @State private var busy = false
     @State private var reportError: String?
     @Environment(\.locale) private var locale
-    @Environment(\.renovateSettings) private var preferences
     @State private var catalogOpen = false
     @State private var catalogTitle = ""
 
@@ -58,9 +57,8 @@ struct FlooringView: View {
         stagger = ""
         if let n = item.unitsPerPack { packByArea = false; packInput = String(n) }
         else { packByArea = true; packInput = item.areaPerPack.map { NSDecimalNumber(decimal: $0).stringValue } ?? "" }
-        packPrice = item.currency == preferences.currency
-            ? item.price.map { NSDecimalNumber(decimal: $0).stringValue } ?? "0"
-            : "0"
+        // A store price can be per metre, board or carton. Ask for the carton price separately.
+        packPrice = "0"
         catalogOpen = false
     }
 
@@ -169,6 +167,8 @@ struct FlooringView: View {
                 }
                 if !catalogTitle.isEmpty {
                     Text(catalogTitle).foregroundStyle(.secondary)
+                    Text("Проверьте параметры покрытия и введите цену именно за упаковку.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 field("Длина доски, мм",$length)
                 field("Ширина доски, мм",$width)
