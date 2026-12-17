@@ -5,8 +5,10 @@ import RenovateCore
 
 struct WallpaperView: View {
     let roomName: String?
-    init(roomName: String? = nil, sourceWalls: [RoomCalculationInputs.Wall]? = nil) {
+    let roomID: UUID?
+    init(roomName: String? = nil, roomID: UUID? = nil, sourceWalls: [RoomCalculationInputs.Wall]? = nil) {
         self.roomName = roomName
+        self.roomID = roomID
         _walls = State(initialValue: sourceWalls?.map { wall in
             WallInput(width: String(wall.width), height: String(wall.height), openings: wall.holes.map { h in
                 OpeningInput(left: String(h.x), top: String(h.y), width: String(h.width), height: String(h.height))
@@ -22,8 +24,8 @@ struct WallpaperView: View {
         let id = UUID()
         var width = "", height = "", openings: [OpeningInput] = []
     }
-    private struct RemnantInput: Identifiable {
-        let id = UUID()
+    private struct RemnantInput: Identifiable, Codable {
+        var id = UUID()
         var length = "", phase = "0"
     }
     @State private var walls = [WallInput()]
@@ -42,6 +44,54 @@ struct WallpaperView: View {
     @State private var pdf: WallpaperPDFDocument?
     @State private var calculatedWalls: [WallpaperWall] = []
     @State private var calculatedWidth = 0
+
+    private struct SavedInputs: Codable {
+        let fields: [String: String]
+        let match: String
+        let reverse: Bool
+        let remnants: [RemnantInput]
+    }
+
+    private var savedInputs: SavedInputs {
+        SavedInputs(fields: [
+            "width": width,
+            "length": length,
+            "repeatLength": repeatLength,
+            "drop": drop,
+            "shift": shift,
+            "topTrim": topTrim,
+            "bottomTrim": bottomTrim,
+            "firstPhase": firstPhase,
+            "rollPhase": rollPhase,
+            "reserve": reserve,
+            "rollPrice": rollPrice,
+            "glueGrams": glueGrams,
+            "gluePack": gluePack,
+            "gluePrice": gluePrice
+        ], match: match.rawValue, reverse: reverse, remnants: remnants)
+    }
+
+    private func applySavedInputs(_ value: SavedInputs) {
+        guard let next = WallpaperMatch(rawValue: value.match),
+              value.fields.values.allSatisfy({ $0.count <= 30 }),
+              value.remnants.count <= 64,
+              Set(value.remnants.map(\.id)).count == value.remnants.count else { return }
+        match = next; reverse = value.reverse; remnants = value.remnants
+        width = value.fields["width"] ?? width
+        length = value.fields["length"] ?? length
+        repeatLength = value.fields["repeatLength"] ?? repeatLength
+        drop = value.fields["drop"] ?? drop
+        shift = value.fields["shift"] ?? shift
+        topTrim = value.fields["topTrim"] ?? topTrim
+        bottomTrim = value.fields["bottomTrim"] ?? bottomTrim
+        firstPhase = value.fields["firstPhase"] ?? firstPhase
+        rollPhase = value.fields["rollPhase"] ?? rollPhase
+        reserve = value.fields["reserve"] ?? reserve
+        rollPrice = value.fields["rollPrice"] ?? rollPrice
+        glueGrams = value.fields["glueGrams"] ?? glueGrams
+        gluePack = value.fields["gluePack"] ?? gluePack
+        gluePrice = value.fields["gluePrice"] ?? gluePrice
+    }
 
     private func decimal(_ raw: String) throws -> Decimal {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
@@ -149,6 +199,11 @@ struct WallpaperView: View {
                 TextField("Цена упаковки клея", text: $gluePrice).keyboardType(.decimalPad)
             }
             if let error { Text(error).foregroundStyle(.red) }
+            if let roomID {
+                Section("Параметры проекта") {
+                    ProjectDraftButtons(roomID: roomID, kind: .wallpaper, snapshot: { savedInputs }, apply: applySavedInputs)
+                }
+            }
             Button("Рассчитать") { calculate(compare: false) }
             Button("Сравнить раскладки") { calculate(compare: true) }
         }.navigationTitle("Обои").scrollDismissesKeyboard(.interactively)

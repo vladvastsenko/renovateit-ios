@@ -4,8 +4,10 @@ import RenovateCore
 
 struct TilesView: View {
     let roomName: String?
+    let roomID: UUID?
     init(room: RenovationRoom? = nil) {
         roomName = room?.name
+        roomID = room?.id
         guard let room, let rect = RoomCalculationInputs.rectangle(room.plan, allowingObstacles: true) else { return }
         func metres(_ value: Int64) -> String { NSDecimalNumber(decimal: Decimal(value) / 1_000_000).stringValue }
         _surfaceWidth = State(initialValue: metres(rect.width))
@@ -48,6 +50,45 @@ struct TilesView: View {
         var x = "0", y = "0", width = "", height = ""
     }
     @State private var errorText: String?
+
+    private struct SavedInputs: Codable {
+        let fields: [String: String]
+        let pattern: String
+        let centered, floorStart: Bool
+    }
+
+    private var savedInputs: SavedInputs {
+        SavedInputs(fields: [
+            "width": width,
+            "height": height,
+            "joint": joint,
+            "kerf": kerf,
+            "narrow": narrow,
+            "quantity": quantity,
+            "reserve": reserve,
+            "price": price,
+            "angle": angle,
+            "shiftX": shiftX,
+            "shiftY": shiftY
+        ], pattern: pattern.rawValue, centered: centered, floorStart: floorStart)
+    }
+
+    private func applySavedInputs(_ value: SavedInputs) {
+        guard let nextPattern = TilePattern(rawValue: value.pattern),
+              value.fields.values.allSatisfy({ $0.count <= 30 }) else { return }
+        pattern = nextPattern; centered = value.centered; floorStart = value.floorStart
+        width = value.fields["width"] ?? width
+        height = value.fields["height"] ?? height
+        joint = value.fields["joint"] ?? joint
+        kerf = value.fields["kerf"] ?? kerf
+        narrow = value.fields["narrow"] ?? narrow
+        quantity = value.fields["quantity"] ?? quantity
+        reserve = value.fields["reserve"] ?? reserve
+        price = value.fields["price"] ?? price
+        angle = value.fields["angle"] ?? angle
+        shiftX = value.fields["shiftX"] ?? shiftX
+        shiftY = value.fields["shiftY"] ?? shiftY
+    }
 
     private struct Input: Sendable {
         let w, h: Int
@@ -98,6 +139,11 @@ struct TilesView: View {
             }
             if let errorText { Text(errorText).foregroundStyle(.red) }
             if pending != nil { ProgressView() }
+            if let roomID {
+                Section("Параметры проекта") {
+                    ProjectDraftButtons(roomID: roomID, kind: .tiles, snapshot: { savedInputs }, apply: applySavedInputs)
+                }
+            }
             Button("Рассчитать") { calculate(compare: false) }.disabled(pending != nil)
             Button("Сравнить варианты") { calculate(compare: true) }.disabled(pending != nil || floorStart)
         }

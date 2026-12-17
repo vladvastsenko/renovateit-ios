@@ -49,14 +49,20 @@ struct PaintView: View {
               ceiling: ceiling, directRate: directRate, coats: coats, cans: cans)
     }
 
+    private func applyDraft(_ prior: Draft, restoreGeometry: Bool) {
+        guard (1...12).contains(prior.cans.count), (1...20).contains(prior.coats),
+              Set(prior.cans.map(\.id)).count == prior.cans.count else { return }
+        if restoreGeometry {
+            width = prior.width; length = prior.length; height = prior.height; openings = prior.openings
+        }
+        rate = prior.rate; reserve = prior.reserve
+        ceiling = prior.ceiling; directRate = prior.directRate; coats = prior.coats; cans = prior.cans
+    }
+
     private func restoreDraft() {
         guard !restored else { return }
-        if sourceRoom == nil, let prior = try? JSONDecoder().decode(Draft.self, from: savedDraft),
-           (1...12).contains(prior.cans.count), (1...20).contains(prior.coats),
-           Set(prior.cans.map(\.id)).count == prior.cans.count {
-            width = prior.width; length = prior.length; height = prior.height
-            openings = prior.openings; rate = prior.rate; reserve = prior.reserve
-            ceiling = prior.ceiling; directRate = prior.directRate; coats = prior.coats; cans = prior.cans
+        if sourceRoom == nil, let prior = try? JSONDecoder().decode(Draft.self, from: savedDraft) {
+            applyDraft(prior, restoreGeometry: true)
         }
         restored = true
     }
@@ -142,6 +148,13 @@ struct PaintView: View {
                     cans.remove(atOffsets: offsets)
                 }
                 Button("Добавить фасовку") { cans.append(CanDraft()) }.disabled(cans.count >= 12)
+            }
+            if let sourceRoom {
+                Section("Параметры проекта") {
+                    ProjectDraftButtons(roomID: sourceRoom.id, kind: .paint, snapshot: { draft }) {
+                        applyDraft($0, restoreGeometry: false)
+                    }
+                }
             }
             Button("Рассчитать") { showResult = true }
         }

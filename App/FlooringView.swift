@@ -4,8 +4,10 @@ import RenovateCore
 
 struct FlooringView: View {
     let roomName: String?
-    init(roomName: String? = nil, rectangle: RoomCalculationInputs.Rectangle? = nil) {
+    let roomID: UUID?
+    init(roomName: String? = nil, roomID: UUID? = nil, rectangle: RoomCalculationInputs.Rectangle? = nil) {
         self.roomName = roomName
+        self.roomID = roomID
         _roomLength = State(initialValue: rectangle.map { NSDecimalNumber(decimal: Decimal($0.length) / 1_000_000).stringValue } ?? "")
         _roomWidth = State(initialValue: rectangle.map { NSDecimalNumber(decimal: Decimal($0.width) / 1_000_000).stringValue } ?? "")
     }
@@ -61,6 +63,67 @@ struct FlooringView: View {
         packPrice = "0"
         catalogOpen = false
     }
+
+    private struct SavedInputs: Codable {
+        let fields: [String: String]
+        let material, connection, pattern: String
+        let packByArea: Bool
+        let angle: Int
+    }
+
+    private var savedInputs: SavedInputs {
+        SavedInputs(fields: [
+            "length": length,
+            "width": width,
+            "minimumJoint": minimumJoint,
+            "stagger": stagger,
+            "gap": gap,
+            "kerf": kerf,
+            "minimumEnd": minimumEnd,
+            "minimumWidth": minimumWidth,
+            "alongShift": alongShift,
+            "acrossShift": acrossShift,
+            "reserve": reserve,
+            "packInput": packInput,
+            "packPrice": packPrice,
+            "underlayArea": underlayArea,
+            "underlayPrice": underlayPrice,
+            "catalogTitle": catalogTitle
+        ], material: material.rawValue, connection: connection.rawValue, pattern: pattern.rawValue,
+        packByArea: packByArea, angle: angle)
+    }
+
+    private func applySavedInputs(_ value: SavedInputs) {
+        guard let nextMaterial = FlooringMaterial(rawValue: value.material),
+              let nextConnection = FlooringInstallation(rawValue: value.connection),
+              let nextPattern = FlooringPattern(rawValue: value.pattern),
+              [0,45,90,135,180,225,270,315].contains(value.angle),
+              value.fields.values.allSatisfy({ $0.count <= 200 }) else { return }
+        restoredMaterial = nextMaterial == material ? nil : nextMaterial
+        material = nextMaterial
+        connection = nextConnection
+        pattern = nextConnection == .click ? .rows : nextPattern
+        packByArea = value.packByArea
+        angle = value.angle
+        length = value.fields["length"] ?? length
+        width = value.fields["width"] ?? width
+        minimumJoint = value.fields["minimumJoint"] ?? minimumJoint
+        stagger = value.fields["stagger"] ?? stagger
+        gap = value.fields["gap"] ?? gap
+        kerf = value.fields["kerf"] ?? kerf
+        minimumEnd = value.fields["minimumEnd"] ?? minimumEnd
+        minimumWidth = value.fields["minimumWidth"] ?? minimumWidth
+        alongShift = value.fields["alongShift"] ?? alongShift
+        acrossShift = value.fields["acrossShift"] ?? acrossShift
+        reserve = value.fields["reserve"] ?? reserve
+        packInput = value.fields["packInput"] ?? packInput
+        packPrice = value.fields["packPrice"] ?? packPrice
+        underlayArea = value.fields["underlayArea"] ?? underlayArea
+        underlayPrice = value.fields["underlayPrice"] ?? underlayPrice
+        catalogTitle = value.fields["catalogTitle"] ?? catalogTitle
+    }
+
+    @State private var restoredMaterial: FlooringMaterial?
 
     private func title(_ material: FlooringMaterial) -> LocalizedStringKey {
         switch material {
@@ -213,6 +276,11 @@ struct FlooringView: View {
                 field("Площадь упаковки подложки, м²",$underlayArea)
                 field("Цена упаковки подложки",$underlayPrice)
             }
+            if let roomID {
+                Section("Параметры проекта") {
+                    ProjectDraftButtons(roomID: roomID, kind: .flooring, snapshot: { savedInputs }, apply: applySavedInputs)
+                }
+            }
             Button("Рассчитать") { calculate(compare:false) }.accessibilityIdentifier("floor.calculate")
             Button("Сравнить варианты") { calculate(compare:true) }
             if busy { ProgressView() }
@@ -224,7 +292,8 @@ struct FlooringView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { catalogOpen = false } } }
             }
         }
-        .onChange(of:material) { _,_ in
+        .onChange(of:material) { _, value in
+            if restoredMaterial == value { restoredMaterial = nil; return }
             minimumJoint = ""; catalogTitle = ""; length = ""; width = ""; packInput = ""; packPrice = "0"; stagger = ""
         }
         .onChange(of:connection) { _,value in if value == .click { pattern = .rows } }

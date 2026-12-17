@@ -265,10 +265,10 @@ private struct RoomPlanView: View {
                     NavigationLink("Краска") { PaintView(sourceRoom: current) }
                 }
                 if let walls = RoomCalculationInputs.wallpaperWalls(draft) {
-                    NavigationLink("Обои") { WallpaperView(roomName: room.name, sourceWalls: walls) }
+                    NavigationLink("Обои") { WallpaperView(roomName: room.name, roomID: room.id, sourceWalls: walls) }
                 }
                 if let rectangle = RoomCalculationInputs.rectangle(draft, allowingObstacles: false) {
-                    NavigationLink("Напольные покрытия") { FlooringView(roomName: room.name, rectangle: rectangle) }
+                    NavigationLink("Напольные покрытия") { FlooringView(roomName: room.name, roomID: room.id, rectangle: rectangle) }
                 }
                 if RoomCalculationInputs.rectangle(draft, allowingObstacles: true) != nil, draft.obstacles.count <= 32 {
                     NavigationLink("Плитка на пол") { TilesView(room: current) }
