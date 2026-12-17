@@ -30,9 +30,20 @@ struct WallpaperView: View {
     }
     @State private var walls = [WallInput()]
     @State private var remnants: [RemnantInput] = []
-    @State private var width = "530", length = "10050", repeatLength = "", drop = "", shift = "0"
-    @State private var topTrim = "50", bottomTrim = "50", firstPhase = "0", rollPhase = "0"
-    @State private var reserve = "10", rollPrice = "0", glueGrams = "0", gluePack = "0", gluePrice = "0"
+    @State private var width = "530"
+    @State private var length = "10050"
+    @State private var repeatLength = ""
+    @State private var drop = ""
+    @State private var shift = "0"
+    @State private var topTrim = "50"
+    @State private var bottomTrim = "50"
+    @State private var firstPhase = "0"
+    @State private var rollPhase = "0"
+    @State private var reserve = "10"
+    @State private var rollPrice = "0"
+    @State private var glueGrams = "0"
+    @State private var gluePack = "0"
+    @State private var gluePrice = "0"
     @State private var match = WallpaperMatch.free
     @State private var reverse = false
     @State private var results: [WallpaperResult] = []
