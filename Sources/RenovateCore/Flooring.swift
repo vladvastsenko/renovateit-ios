@@ -193,7 +193,7 @@ public enum FlooringCalculator {
         func add(_ x: Double, _ y: Double, _ row: Int, _ vertical: Bool) {
             let box=Bounds(x:x,y:y,width:vertical ? width : length,height:vertical ? length : width)
             guard box.x1>bounds.x0, box.x0<bounds.x1, box.y1>bounds.y0, box.y0<bounds.y1 else { return }
-            let p=cutPolygon(corners,at:box), surface=area(p)
+            let p=cutPolygon(corners,at:box), surface=Self.area(p)
             guard surface>eps else { return }
             let b=Bounds(p)
             let localLength=vertical ? b.height : b.width, localWidth=vertical ? b.width : b.height

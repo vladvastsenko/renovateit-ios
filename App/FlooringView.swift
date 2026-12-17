@@ -3,6 +3,13 @@ import Foundation
 import RenovateCore
 
 struct FlooringView: View {
+    let roomName: String?
+    init(roomName: String? = nil, rectangle: RoomCalculationInputs.Rectangle? = nil) {
+        self.roomName = roomName
+        _roomLength = State(initialValue: rectangle.map { NSDecimalNumber(decimal: Decimal($0.length) / 1_000_000).stringValue } ?? "")
+        _roomWidth = State(initialValue: rectangle.map { NSDecimalNumber(decimal: Decimal($0.width) / 1_000_000).stringValue } ?? "")
+    }
+
     @State private var material: FlooringMaterial = .laminate
     @State private var connection: FlooringInstallation = .click
     @State private var pattern: FlooringPattern = .rows
@@ -147,8 +154,9 @@ struct FlooringView: View {
     var body: some View {
         Form {
             Section("Помещение") {
-                field("Длина помещения, м",$roomLength)
-                field("Ширина помещения, м",$roomWidth)
+                if let roomName { Text(roomName) }
+                field("Длина помещения, м",$roomLength).disabled(roomName != nil)
+                field("Ширина помещения, м",$roomWidth).disabled(roomName != nil)
                 Text("Расчёт для прямоугольного помещения. Вычеты и сложные контуры пока не поддерживаются.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -270,6 +278,7 @@ struct FlooringView: View {
                 Section("План") { preview(r).frame(height:230).accessibilityLabel("План раскладки досок") }
                 Section("Ведомость раскроя") {
                     NavigationLink("Открыть раскрой") { cutList(r) }
+                    NavigationLink("Экспорт PDF") { FlooringExportView(result:r) }
                 }
             }.navigationTitle("Раскладка пола")
         }

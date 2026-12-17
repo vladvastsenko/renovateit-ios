@@ -1,8 +1,19 @@
 import SwiftUI
 import Foundation
+import UniformTypeIdentifiers
 import RenovateCore
 
 struct WallpaperView: View {
+    let roomName: String?
+    init(roomName: String? = nil, sourceWalls: [RoomCalculationInputs.Wall]? = nil) {
+        self.roomName = roomName
+        _walls = State(initialValue: sourceWalls?.map { wall in
+            WallInput(width: String(wall.width), height: String(wall.height), openings: wall.holes.map { h in
+                OpeningInput(left: String(h.x), top: String(h.y), width: String(h.width), height: String(h.height))
+            })
+        } ?? [WallInput()])
+    }
+
     private struct OpeningInput: Identifiable {
         let id = UUID()
         var left = "0", top = "0", width = "", height = ""
@@ -26,6 +37,11 @@ struct WallpaperView: View {
     @State private var selected = 0
     @State private var showResults = false
     @State private var error: String?
+    @State private var exportError = false
+    @State private var exporting = false
+    @State private var pdf: WallpaperPDFDocument?
+    @State private var calculatedWalls: [WallpaperWall] = []
+    @State private var calculatedWidth = 0
 
     private func decimal(_ raw: String) throws -> Decimal {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
@@ -62,6 +78,8 @@ struct WallpaperView: View {
             results = compare
                 ? try WallpaperPlanner.compare(walls: inputWalls, spec: spec)
                 : [try WallpaperPlanner.calculate(walls: inputWalls, spec: spec)]
+            calculatedWalls = inputWalls
+            calculatedWidth = spec.width
             selected = 0
             error = nil
             showResults = true
@@ -77,6 +95,7 @@ struct WallpaperView: View {
     var body: some View {
         Form {
             Section("Стены · размеры в мм") {
+                if let roomName { Text(roomName).font(.headline) }
                 ForEach($walls) { $wall in
                     DisclosureGroup("Стена \((walls.firstIndex(where: { $0.id == wall.id }) ?? 0) + 1)") {
                         TextField("Ширина стены", text: $wall.width).keyboardType(.numberPad)
@@ -176,6 +195,21 @@ struct WallpaperView: View {
                     }
                 }
             }.navigationTitle("Раскрой обоев")
+                .toolbar {
+                    Button {
+                        pdf = WallpaperPDFDocument(data: WallpaperPDF.render(
+                            result, walls: calculatedWalls, rollWidth: calculatedWidth))
+                        exporting = true
+                    } label: { Label("Сохранить PDF", systemImage: "square.and.arrow.up") }
+                }
+                .fileExporter(isPresented: $exporting, document: pdf, contentType: .pdf,
+                              defaultFilename: "RenovateIt-обои") { outcome in
+                    if case .failure = outcome { exportError = true }
+                    pdf = nil
+                }
+                .alert("Не удалось сохранить PDF", isPresented: $exportError) {
+                    Button("OK", role: .cancel) {}
+                }
         }
     }
 }
