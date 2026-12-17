@@ -1,17 +1,18 @@
 import SwiftUI
 import Foundation
+import UniformTypeIdentifiers
 import RenovateCore
 
 @main
 struct RenovateItApp: App {
     var body: some Scene {
-        WindowGroup { NavigationStack { PaintView() } }
+        WindowGroup { RenovateHome() }
     }
 }
 
-private struct PaintView: View {
-    private struct CanDraft: Identifiable {
-        let id = UUID()
+struct PaintView: View {
+    private struct CanDraft: Identifiable, Codable, Equatable {
+        var id = UUID()
         var size = ""
         var price = ""
     }
@@ -27,6 +28,35 @@ private struct PaintView: View {
     @State private var directRate = false
     @State private var cans = [CanDraft()]
     @State private var showResult = false
+    @State private var document: RenovateReport?
+    @State private var exporting = false
+    @State private var exportFailed = false
+    @State private var restored = false
+    @AppStorage("renovate.paint.draft.v1") private var savedDraft = Data()
+
+    private struct Draft: Codable, Equatable {
+        var width, length, height, openings, rate, reserve: String
+        var ceiling, directRate: Bool
+        var coats: Int
+        var cans: [CanDraft]
+    }
+
+    private var draft: Draft {
+        Draft(width: width, length: length, height: height, openings: openings, rate: rate, reserve: reserve,
+              ceiling: ceiling, directRate: directRate, coats: coats, cans: cans)
+    }
+
+    private func restoreDraft() {
+        guard !restored else { return }
+        if let prior = try? JSONDecoder().decode(Draft.self, from: savedDraft),
+           (1...12).contains(prior.cans.count), (1...20).contains(prior.coats),
+           Set(prior.cans.map(\.id)).count == prior.cans.count {
+            width = prior.width; length = prior.length; height = prior.height
+            openings = prior.openings; rate = prior.rate; reserve = prior.reserve
+            ceiling = prior.ceiling; directRate = prior.directRate; coats = prior.coats; cans = prior.cans
+        }
+        restored = true
+    }
 
     private struct Result {
         let estimate: PaintEstimate
@@ -106,6 +136,10 @@ private struct PaintView: View {
 
     var body: some View {
         form.navigationTitle("RenovateIt · Краска")
+            .onAppear(perform: restoreDraft)
+            .onChange(of: draft) { _, snapshot in
+                if restored, let data = try? JSONEncoder().encode(snapshot) { savedDraft = data }
+            }
             .navigationDestination(isPresented: $showResult) {
                 switch Swift.Result(catching: calculate) {
                 case let .success(result):
@@ -116,7 +150,20 @@ private struct PaintView: View {
                         }
                         purchase("Дешевле", result.estimate.cheapest, result)
                         purchase("Меньше остатка", result.estimate.leastLeftover, result)
-                    }.navigationTitle("Сколько купить")
+                        Button("Сохранить PDF", systemImage: "square.and.arrow.up") {
+                            document = report(result)
+                            exporting = true
+                        }
+                    }
+                    .navigationTitle("Сколько купить")
+                    .fileExporter(isPresented: $exporting, document: document, contentType: .pdf,
+                                  defaultFilename: "RenovateIt-Краска") { outcome in
+                        if case .failure = outcome { exportFailed = true }
+                        document = nil
+                    }
+                    .alert("Не удалось сохранить PDF", isPresented: $exportFailed) {
+                        Button("OK", role: .cancel) {}
+                    }
                 case let .failure(error):
                     let reason: String = (error as? PaintError).map {
                         switch $0 {
@@ -128,6 +175,29 @@ private struct PaintView: View {
                                            description: Text(reason))
                 }
             }
+    }
+
+    private func report(_ result: Result) -> RenovateReport {
+        let estimate = result.estimate
+        func lines(_ option: PaintPurchase) -> [String] {
+            var rows = result.cans.indices.compactMap { i -> String? in
+                guard option.counts[i] > 0 else { return nil }
+                return number(Decimal(result.cans[i].millilitres) / 1000) + " л × " + String(option.counts[i])
+            }
+            rows.append("Купить: " + number(option.litres) + " л")
+            rows.append("Останется: " + number(option.litres - estimate.requiredLitres) + " л")
+            rows.append("Стоимость: " + number(option.cost, digits: 2))
+            return rows
+        }
+        return RenovateReport(title: "Расчёт краски", sections: [
+            ("Параметры", ["Комната: " + length + " × " + width + " × " + height + " м",
+                           "Площадь проёмов: " + openings + " м²",
+                           "Слоёв: " + String(coats), "Запас: " + reserve + " %"]),
+            ("Итого", ["Площадь: " + number(estimate.area) + " м²",
+                       "Нужно с запасом: " + number(estimate.requiredLitres, digits: 6) + " л"]),
+            ("Дешевле", lines(estimate.cheapest)),
+            ("Меньше остатка", lines(estimate.leastLeftover))
+        ])
     }
 
     private func purchase(_ label: String, _ option: PaintPurchase, _ result: Result) -> some View {
