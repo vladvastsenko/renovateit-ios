@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import UniformTypeIdentifiers
 import RenovateCore
 
 struct WallpaperView: View {
@@ -26,6 +27,11 @@ struct WallpaperView: View {
     @State private var selected = 0
     @State private var showResults = false
     @State private var error: String?
+    @State private var exportError = false
+    @State private var exporting = false
+    @State private var pdf: WallpaperPDFDocument?
+    @State private var calculatedWalls: [WallpaperWall] = []
+    @State private var calculatedWidth = 0
 
     private func decimal(_ raw: String) throws -> Decimal {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
@@ -62,6 +68,8 @@ struct WallpaperView: View {
             results = compare
                 ? try WallpaperPlanner.compare(walls: inputWalls, spec: spec)
                 : [try WallpaperPlanner.calculate(walls: inputWalls, spec: spec)]
+            calculatedWalls = inputWalls
+            calculatedWidth = spec.width
             selected = 0
             error = nil
             showResults = true
@@ -176,6 +184,21 @@ struct WallpaperView: View {
                     }
                 }
             }.navigationTitle("Раскрой обоев")
+                .toolbar {
+                    Button {
+                        pdf = WallpaperPDFDocument(data: WallpaperPDF.render(
+                            result, walls: calculatedWalls, rollWidth: calculatedWidth))
+                        exporting = true
+                    } label: { Label("Сохранить PDF", systemImage: "square.and.arrow.up") }
+                }
+                .fileExporter(isPresented: $exporting, document: pdf, contentType: .pdf,
+                              defaultFilename: "RenovateIt-обои") { outcome in
+                    if case .failure = outcome { exportError = true }
+                    pdf = nil
+                }
+                .alert("Не удалось сохранить PDF", isPresented: $exportError) {
+                    Button("OK", role: .cancel) {}
+                }
         }
     }
 }
