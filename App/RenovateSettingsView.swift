@@ -149,6 +149,17 @@ struct RenovateSettingsView: View {
             } header: {
                 Text(verbatim: Label.name.text(value.language))
             }
+
+            Section {
+                if let website = URL(string: "https://vladi.fi/") {
+                    Link(destination: website) {
+                        Text(verbatim: "VLADI Mobile Tools & Vision · vladi.fi")
+                            .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityIdentifier("renovate.settings.brand-website")
+                }
+            }
         }
         .navigationTitle(Label.title.text(value.language))
         .onAppear { draftName = stored.value.preferredName }
