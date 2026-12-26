@@ -26,6 +26,24 @@ final class RenovateNavigationTests: XCTestCase {
         }
     }
 
+    func testSettingsShowsVLADIBrandWebsite() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-renovate.welcome.seen.v1", "YES", "-renovate.settings.language", "ru"]
+        app.launch()
+        if app.buttons["Продолжить"].exists { app.buttons["Продолжить"].tap() }
+        XCTAssertTrue(app.navigationBars["RenovateIt"].waitForExistence(timeout: 8))
+        let settings = app.staticTexts["Настройки"].firstMatch
+        for _ in 0..<6 where !settings.isHittable { app.swipeUp() }
+        XCTAssertTrue(settings.isHittable)
+        guard settings.isHittable else { return }
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Настройки"].waitForExistence(timeout: 6))
+        let brand = app.descendants(matching: .any)["renovate.settings.brand-website"].firstMatch
+        for _ in 0..<6 where !brand.isHittable { app.swipeUp() }
+        XCTAssertTrue(brand.isHittable)
+        XCTAssertTrue(brand.label.contains("VLADI Mobile Tools & Vision · vladi.fi"))
+    }
+
     func testRoomPaintPDFCanBeSavedAndReopenedAfterRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
